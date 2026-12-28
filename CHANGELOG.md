@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.6.14] - 2026-12-28
+
+### 🧪 Testing
+
+- Cover image processing and enforce combined coverage thresholds in CI
+
 ## [1.6.13] - 2026-06-05
 
 ## [1.6.12] - 2026-01-14
