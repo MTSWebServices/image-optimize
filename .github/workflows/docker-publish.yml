@@ -40,8 +40,7 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm run test:cov
-      - run: npm run test:e2e
+      - run: npm run test:cov:all
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=high
       - run: git config --global user.email "elabutin@mts.ru"

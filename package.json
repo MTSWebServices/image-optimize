@@ -28,6 +28,7 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "test:cov": "vitest run --coverage",
+    "test:cov:all": "vitest run --coverage --config ./vitest.config.all.ts",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
     "test:e2e": "vitest run --config ./vitest.config.e2e.ts",
     "release": "cliff-jumper --name 'image-optimize' --package-path '.' --no-skip-changelog --no-skip-tag",

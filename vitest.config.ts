@@ -7,6 +7,16 @@ export default defineConfig({
     test: {
         globals: true,
         root: "./",
-        include: ["**/*.spec.ts"],
+        include: ["src/**/*.spec.ts"],
+        env: {
+            PORT: "3000",
+            SHARP_CONCURRENCY: "0",
+            ALLOW_SIZES: "100-1920",
+            ALLOW_SOURCES: "*",
+            BASIC_AUTHS: "",
+        },
+        unstubEnvs: true,
+        unstubGlobals: true,
+        restoreMocks: true,
     },
 });

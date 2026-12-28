@@ -1,10 +1,10 @@
 import { defineConfig } from "vitest/config";
+import base from "./vitest.config.js";
 
 export default defineConfig({
-    resolve: { tsconfigPaths: true },
+    ...base,
     test: {
-        globals: true,
-        root: "./",
-        include: ["**/*.e2e-spec.ts"],
+        ...base.test,
+        include: ["test/**/*.e2e-spec.ts"],
     },
 });
