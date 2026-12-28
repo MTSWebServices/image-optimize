@@ -1,43 +1,50 @@
-import { Injectable, NestMiddleware } from "@nestjs/common";
-
+import { Injectable, Logger, type NestMiddleware } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
 import type { Request, Response, NextFunction } from "express";
-import { JsonLogger, LogLevels } from "../services/json-logger.service.js";
+import { Formats } from "../enums/formats.js";
+import { requestStats, type RequestStats } from "../request-stats.js";
+import { MetricsService } from "../services/metrics.service.js";
 
 @Injectable()
 export class RequestLoggerMiddleware implements NestMiddleware {
-    private logger = new JsonLogger();
+    private readonly logger = new Logger("HTTP");
+
+    constructor(private readonly metrics: MetricsService) {}
 
     use(request: Request, response: Response, next: NextFunction): void {
-        const { ip, method, originalUrl, query } = request;
-        const userAgent = request.get("user-agent") || "not set";
-        const startTime = performance.now();
-        const traceId = request.get("x-trace-id") || void 0;
-        const realIp = request.get("x-real-ip") || void 0;
+        const start = performance.now();
+        const id = request.get("x-trace-id") || request.get("x-request-id");
+        const traceId = id && /^[\w.-]{1,128}$/.test(id) ? id : randomUUID();
+        const stats: RequestStats = { traceId };
+        const path = request.originalUrl.split("?", 1)[0];
+        const isImage =
+            /^(GET|HEAD)$/.test(request.method) &&
+            /^\/optimize\/?$/i.test(path);
+        const format = isImage
+            ? (Object.values(Formats).find(
+                  (value) => value === request.query.format,
+              ) ?? "unknown")
+            : undefined;
+        response.setHeader("X-Trace-Id", traceId);
+        response.once("close", () => {
+            const elapsedMs = performance.now() - start;
+            const status = response.writableFinished
+                ? response.statusCode
+                : 499;
+            if (status === 499) stats.errorType = "CLIENT_CLOSED";
+            if (format) this.metrics.record(format, status, elapsedMs, stats);
 
-        response.on("close", () => {
-            const { statusCode } = response;
-            const contentLength = response.get("content-length");
-
-            let level = LogLevels.WARN; // for statuses 100, 300, 400, 600
-            if (200 <= statusCode && statusCode < 300) {
-                level = LogLevels.INFO;
-            } else if (500 <= statusCode && statusCode < 600) {
-                level = LogLevels.FATAL;
-            }
-
-            this.logger.extraLogs("Request", level, {
-                method: method,
-                url: originalUrl,
-                query: query,
-                statusCode: statusCode,
-                contentLength: contentLength,
-                userAgent: userAgent,
-                userIp: realIp || ip,
-                processTime: performance.now() - startTime,
-                traceId: traceId,
+            const level =
+                status >= 500 ? "error" : status >= 400 ? "warn" : "log";
+            this.logger[level]("Request", {
+                method: request.method,
+                path,
+                status,
+                format,
+                elapsedMs,
+                ...stats,
             });
         });
-
-        next();
+        requestStats.run(stats, next);
     }
 }

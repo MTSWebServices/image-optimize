@@ -84,7 +84,21 @@ Optimizes and returns an image based on the provided parameters.
 #### Response
 
 - **Success (200)**: Returns the optimized image with appropriate `Content-Type` header
-- **Error (400)**: Returns JSON with error details
+- **Errors**: JSON with `statusCode`, `code`, `message` and `traceId`. The `X-Trace-Id` header is returned on all requests.
+
+`size` and `quality` must be decimal integers. Images are oriented using EXIF before resizing and are never enlarged.
+
+| Status | Error code | Meaning |
+| --- | --- | --- |
+| 400 | `INVALID_REQUEST` | Invalid parameters or size not allowed |
+| 403 | `SOURCE_NOT_ALLOWED` | Source not allowed |
+| 404 | `NOT_FOUND` | Original image or route not found |
+| 413 | `IMAGE_TOO_LARGE` | Input exceeds the Sharp pixel limit |
+| 415 | `UNSUPPORTED_IMAGE_TYPE` | Unsupported image format |
+| 422 | `INVALID_IMAGE` | Empty or corrupt image |
+| 500 | `INTERNAL_ERROR` | Unexpected processing error |
+| 502 | `IMAGE_FETCH_FAILED` | Source request failed |
+| 504 | `IMAGE_FETCH_TIMEOUT` | Source request timed out |
 
 #### Example
 
@@ -96,7 +110,8 @@ curl -o optimized.webp \
 
 ### `GET /metrics`
 
-Returns Prometheus-compatible metrics for monitoring.
+Returns Prometheus runtime metrics, request and error counters, download and processing time,
+input and output sizes, and Sharp processing and queue gauges. Request URLs and trace IDs are not metric labels.
 
 ```bash
 curl http://localhost:3000/metrics
@@ -104,9 +119,14 @@ curl http://localhost:3000/metrics
 
 ---
 
+### Health checks
+
+- `GET /health/live` checks that the process is responding.
+- `GET /health/ready` returns 200 when ready and 503 during shutdown.
+
 ## Configuration
 
-Configure the service using environment variables:
+Settings are validated at startup. Invalid values stop startup. Environment variables take precedence over `.env`.
 
 ### Core Settings
 
@@ -170,7 +190,7 @@ services:
       - ALLOW_SIZES=320,640,1024,1280,1920
       - ALLOW_SOURCES=https%3A%2F%2Fcdn.yoursite.com%2F
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/metrics"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/health/live"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -210,10 +230,15 @@ spec:
               cpu: "1000m"
           livenessProbe:
             httpGet:
-              path: /metrics
-              port: 3000
+                path: /health/live
+                port: 3000
             initialDelaySeconds: 10
             periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 3000
+            periodSeconds: 5
 ---
 apiVersion: v1
 kind: Service
@@ -265,7 +290,7 @@ The component automatically handles size detection and format negotiation with t
 
 ### Prerequisites
 
-- Node.js 24+
+- Node.js 26.x
 - npm 10+
 
 ### Local Setup
@@ -289,6 +314,9 @@ npm run test:e2e
 
 # Build for production
 npm run build
+
+# Run the optional Docker test stage
+docker build --target test .
 ```
 
 ### Project Structure

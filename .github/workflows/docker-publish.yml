@@ -31,14 +31,21 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USER }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      - name: Build and publish package
+      - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version: 26
+          cache: npm
           registry-url: https://registry.npmjs.org/
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm run test:cov
+      - run: npm run test:e2e
+      - run: npm run build
+      - run: npm audit --omit=dev --audit-level=high
       - run: git config --global user.email "elabutin@mts.ru"
       - run: git config --global user.name "Eugene Labutin"
-      - run: npm ci
       - run: npm run release
       - run: git push && git push --tags
 
@@ -53,6 +60,7 @@ jobs:
       - name: Build and push Docker image
         uses: docker/build-push-action@v7
         with:
+          context: .
           push: true
           tags: |
             mtsrus/image-optimize:latest

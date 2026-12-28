@@ -43,7 +43,7 @@ Enhancement suggestions are welcome! Please provide:
 
 ### Prerequisites
 
-- Node.js (latest LTS version recommended)
+- Node.js 26.x
 - npm or pnpm
 
 ### Setup Steps

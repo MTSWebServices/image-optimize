@@ -1,5 +1,6 @@
 import { Test, TestingModule } from "@nestjs/testing";
 import { MetricsController } from "./metrics.controller.js";
+import { MetricsService } from "../../services/metrics.service.js";
 import type { Response } from "express";
 
 describe("MetricsController", () => {
@@ -8,7 +9,7 @@ describe("MetricsController", () => {
     beforeEach(async () => {
         const app: TestingModule = await Test.createTestingModule({
             controllers: [MetricsController],
-            providers: [],
+            providers: [MetricsService],
         }).compile();
 
         appController = app.get<MetricsController>(MetricsController);

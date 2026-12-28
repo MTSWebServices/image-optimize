@@ -8,6 +8,9 @@
   "private": true,
   "license": "MIT",
   "type": "module",
+  "engines": {
+    "node": "26.x"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/MobileTeleSystems/image-optimize.git"
@@ -20,6 +23,7 @@
     "start:debug": "nest start --debug --watch",
     "start:prod": "node dist/main",
     "lint": "oxlint --type-aware src/ test/ && prettier --check \"{src,test}/**/*.{ts,tsx,js,jsx}\" \"vitest.config*.ts\"",
+    "typecheck": "tsc --noEmit",
     "lint:md": "markdownlint --fix **/*.md --ignore node_modules",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -38,9 +42,12 @@
   },
   "dependencies": {
     "@nestjs/common": "^12.7.6",
+    "@nestjs/config": "^12.1.2",
     "@nestjs/core": "^12.7.6",
     "@nestjs/platform-express": "^12.7.6",
     "@prometheus-io/client": "^0.16.1",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.15.1",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "sharp": "^0.35.6"

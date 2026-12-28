@@ -1,17 +1,14 @@
 import { Controller, Response, Get } from "@nestjs/common";
 import type { Response as EResponse } from "express";
-import { collectDefaultMetrics, Registry } from "@prometheus-io/client";
-
-const register = new Registry();
-collectDefaultMetrics({
-    register: register,
-    eventLoopMonitoringPrecision: 100,
-});
+import { MetricsService } from "../../services/metrics.service.js";
 
 @Controller("metrics")
 export class MetricsController {
+    constructor(private readonly metrics: MetricsService) {}
+
     @Get()
     public async getMetrics(@Response() response: EResponse) {
+        const register = this.metrics.registry;
         return response
             .set("Content-Type", register.contentType)
             .send(await register.metrics());
