@@ -1,11 +1,17 @@
-import { Controller, Get, HttpStatus, Query, Res } from "@nestjs/common";
-import { BadRequestException } from "@nestjs/common";
-import { OptimizeService } from "../../services/optimize.service";
-import { AllowService } from "../../services/allow.service";
-import { Formats } from "../../enums/formats";
-import { enumFromStringValue } from "../../utils/enumFromStringValue";
-import { Response } from "express";
-import { ImgLoaderService } from "../../services/img-loader.service";
+import {
+    BadRequestException,
+    Controller,
+    Get,
+    HttpStatus,
+    Query,
+    Res,
+} from "@nestjs/common";
+import { OptimizeService } from "../../services/optimize.service.js";
+import { AllowService } from "../../services/allow.service.js";
+import { Formats } from "../../enums/formats.js";
+import { enumFromStringValue } from "../../utils/enumFromStringValue.js";
+import type { Response } from "express";
+import { ImgLoaderService } from "../../services/img-loader.service.js";
 
 @Controller("optimize")
 export class OptimizeController {

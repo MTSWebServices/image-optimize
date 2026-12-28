@@ -1,13 +1,15 @@
+import { NestFactory } from "@nestjs/core";
+import sharp from "sharp";
+import { AppModule } from "./app.module.js";
+import { JsonLogger } from "./services/json-logger.service.js";
+
 // init variables
 process.env.PORT ||= "3000";
 process.env.ALLOW_SIZES ||= "100-1920";
 process.env.ALLOW_SOURCES ||= "*";
-process.env.BASIC_AUTHS ||= void 0; // array of basic auths in format encodeURIComponent("url"):login:password, use comma as separator
 process.env.SHARP_CONCURRENCY ||= "0"; // https://sharp.pixelplumbing.com/api-utility#concurrency
 
-import { NestFactory } from "@nestjs/core";
-import { AppModule } from "./app.module";
-import { JsonLogger } from "./services/json-logger.service";
+sharp.concurrency(Number.parseInt(process.env.SHARP_CONCURRENCY, 10));
 
 // init app
 async function bootstrap() {
@@ -17,4 +19,4 @@ async function bootstrap() {
 
     await app.listen(process.env.PORT as string, "0.0.0.0");
 }
-bootstrap();
+await bootstrap();

@@ -1,6 +1,6 @@
 import { Controller, Response, Get } from "@nestjs/common";
-import { Response as EResponse } from "express";
-import { collectDefaultMetrics, Registry } from "prom-client";
+import type { Response as EResponse } from "express";
+import { collectDefaultMetrics, Registry } from "@prometheus-io/client";
 
 const register = new Registry();
 collectDefaultMetrics({

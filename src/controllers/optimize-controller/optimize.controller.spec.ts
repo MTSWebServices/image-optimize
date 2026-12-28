@@ -1,27 +1,28 @@
 import { Test, TestingModule } from "@nestjs/testing";
-import { OptimizeController } from "./optimize.controller";
-import { OptimizeService } from "../../services/optimize.service";
-import { AllowService } from "../../services/allow.service";
-import { ImgLoaderService } from "../../services/img-loader.service";
+import { OptimizeController } from "./optimize.controller.js";
+import { OptimizeService } from "../../services/optimize.service.js";
+import { AllowService } from "../../services/allow.service.js";
+import { ImgLoaderService } from "../../services/img-loader.service.js";
 import { BadRequestException } from "@nestjs/common";
-import { Response } from "express";
+import type { Response } from "express";
+import type { Mocked } from "vitest";
 
 describe("OptimizeController", () => {
     let optimizeController: OptimizeController;
-    let allowService: AllowService;
+    let mockAllowService: Mocked<AllowService>;
 
     beforeEach(async () => {
-        const mockAllowService = {
-            isAllowedSources: jest.fn(),
-            isAllowedSizes: jest.fn(),
+        mockAllowService = {
+            isAllowedSources: vi.fn(),
+            isAllowedSizes: vi.fn(),
         };
 
         const mockImgLoaderService = {
-            getImage: jest.fn(),
+            getImage: vi.fn(),
         };
 
         const mockOptimizeService = {
-            getOptimizedImage: jest.fn(),
+            getOptimizedImage: vi.fn(),
         };
 
         const app: TestingModule = await Test.createTestingModule({
@@ -43,7 +44,6 @@ describe("OptimizeController", () => {
         }).compile();
 
         optimizeController = app.get<OptimizeController>(OptimizeController);
-        allowService = app.get<AllowService>(AllowService);
     });
 
     describe("getPreview - negative scenarios for query parameters", () => {
@@ -51,9 +51,9 @@ describe("OptimizeController", () => {
 
         beforeEach(() => {
             mockResponse = {
-                setHeader: jest.fn().mockReturnThis(),
-                status: jest.fn().mockReturnThis(),
-                send: jest.fn(),
+                setHeader: vi.fn().mockReturnThis(),
+                status: vi.fn().mockReturnThis(),
+                send: vi.fn(),
             };
         });
 
@@ -192,7 +192,7 @@ describe("OptimizeController", () => {
         });
 
         it("should throw BadRequestException if src is not allowed", async () => {
-            (allowService.isAllowedSources as jest.Mock).mockReturnValue(false);
+            mockAllowService.isAllowedSources.mockReturnValue(false);
 
             await expect(
                 optimizeController.getPreview(
@@ -210,8 +210,8 @@ describe("OptimizeController", () => {
         });
 
         it("should throw BadRequestException if size is not allowed", async () => {
-            (allowService.isAllowedSources as jest.Mock).mockReturnValue(true);
-            (allowService.isAllowedSizes as jest.Mock).mockReturnValue(false);
+            mockAllowService.isAllowedSources.mockReturnValue(true);
+            mockAllowService.isAllowedSizes.mockReturnValue(false);
 
             await expect(
                 optimizeController.getPreview(

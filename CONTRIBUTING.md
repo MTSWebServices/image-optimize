@@ -62,11 +62,11 @@ npm test
 
 ## Coding Standards
 
-This project uses ESLint and follows NestJS best practices. Key principles:
+This project uses Oxlint and Prettier and follows NestJS best practices. Key principles:
 
 ### Code Style
 
-- **Line length**: Maximum 120 characters
+- **Line length**: Prettier print width of 80 characters
 - **Indentation**: 4 spaces
 - **Quotes**: Use double quotes `"` or template literals `` ` ``
 - **Semicolons**: Always use semicolons
@@ -93,7 +93,7 @@ const message = 'Hello ' + name;
 Follow [Conventional Commits](https://www.conventionalcommits.org/):
 
 ```bash
-feat: add support for new ESLint rule
+feat: add support for new Oxlint rule
 fix: correct TypeScript configuration issue
 docs: update README with new examples
 chore: upgrade dependencies

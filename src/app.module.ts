@@ -1,11 +1,14 @@
-import { MetricsController } from "./controllers/metrics/metrics.controller";
-import { Module } from "@nestjs/common";
-import { OptimizeController } from "./controllers/optimize-controller/optimize.controller";
-import { OptimizeService } from "./services/optimize.service";
-import { AllowService } from "./services/allow.service";
-import { NestModule, MiddlewareConsumer } from "@nestjs/common";
-import { RequestLoggerMiddleware } from "./middleware/RequestLoggerMiddleware";
-import { ImgLoaderService } from "./services/img-loader.service";
+import {
+    Module,
+    type NestModule,
+    type MiddlewareConsumer,
+} from "@nestjs/common";
+import { MetricsController } from "./controllers/metrics/metrics.controller.js";
+import { OptimizeController } from "./controllers/optimize-controller/optimize.controller.js";
+import { OptimizeService } from "./services/optimize.service.js";
+import { AllowService } from "./services/allow.service.js";
+import { RequestLoggerMiddleware } from "./middleware/RequestLoggerMiddleware.js";
+import { ImgLoaderService } from "./services/img-loader.service.js";
 
 @Module({
     imports: [],
@@ -14,6 +17,6 @@ import { ImgLoaderService } from "./services/img-loader.service";
 })
 export class AppModule implements NestModule {
     configure(consumer: MiddlewareConsumer): void {
-        consumer.apply(RequestLoggerMiddleware).forRoutes("*");
+        consumer.apply(RequestLoggerMiddleware).forRoutes("{*splat}");
     }
 }

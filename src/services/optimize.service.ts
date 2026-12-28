@@ -1,8 +1,6 @@
 import { Injectable } from "@nestjs/common";
-import * as sharp from "sharp"; // http://sharp.pixelplumbing.com/en/stable/api-constructor/ , https://developers.google.com/speed/webp/docs/cwebp
-import { Formats } from "../enums/formats";
-
-sharp.concurrency(Number.parseInt(process.env.SHARP_CONCURRENCY as string, 10));
+import sharp from "sharp";
+import type { Formats } from "../enums/formats.js";
 
 @Injectable()
 export class OptimizeService {
