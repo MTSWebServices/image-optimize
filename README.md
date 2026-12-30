@@ -283,6 +283,25 @@ spec:
       targetPort: 3000
 ```
 
+### Outbound network policy
+
+The examples above configure the application, not the firewall. Prefer explicit CDN origins.
+Allow DNS only to trusted resolvers and outbound HTTPS only to required destinations. Apply the same
+policy to IPv4 and IPv6. Deny cloud metadata, host management and unrelated internal services. Allow
+only the specific private CDN and port if needed. Avoid logging signed URLs or authorization headers.
+
+- **Docker:** use a dedicated bridge, not host networking. Enforce egress at the host firewall or
+  an egress gateway. Restrict access to the Docker host itself as well as forwarded traffic. Publishing
+  port 3000 does not restrict outbound traffic. An internal-only network is suitable for the test below,
+  but will not provide public CDN connectivity.
+- **Kubernetes:** use a CNI that enforces egress. Start with a default-deny egress `NetworkPolicy` for
+  pods labeled `app: image-optimize`, then allow cluster DNS (UDP and TCP 53) and the CDN destinations.
+  Standard `NetworkPolicy` cannot match DNS names. For rotating CDN addresses, use a DNS-aware CNI or
+  an egress gateway. Verify node and metadata access restrictions separately with your cloud provider.
+
+If using `ALLOW_SOURCES=*`, isolate the workload from sensitive networks and limit outbound ports at
+the network layer. See the [security model](SECURITY.md#image-source-policy-2x) before enabling private access.
+
 ### Production Recommendations
 
 - **Scaling**: Run multiple replicas behind a load balancer
@@ -343,6 +362,9 @@ npm test
 
 # Run e2e tests
 npm run test:e2e
+
+# Build the production image and test the network policy (requires a local Docker Engine)
+npm run test:network
 
 # Build for production
 npm run build

@@ -44,5 +44,5 @@ jobs:
       - name: Check for security vulnerabilities
         run: npm audit --omit=dev --audit-level=high
 
-      - name: Verify Docker image can be built
-        run: docker build -t image-optimize:test .
+      - name: Build production image and verify isolated network policy
+        run: npm run test:network

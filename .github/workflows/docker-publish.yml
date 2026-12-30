@@ -43,6 +43,8 @@ jobs:
       - run: npm run test:cov:all
       - run: npm run build
       - run: npm audit --omit=dev --audit-level=high
+      - name: Verify isolated network policy before release
+        run: npm run test:network
       - run: git config --global user.email "elabutin@mts.ru"
       - run: git config --global user.name "Eugene Labutin"
       - run: npm run release
@@ -51,10 +53,13 @@ jobs:
       - name: Get version from package.json
         run: |
           VERSION=$(node -p "require('./package.json').version")
-          echo "VERSION=$VERSION" >> $GITHUB_ENV
-          echo "MAJOR=$(echo $VERSION | cut -d. -f1)" >> $GITHUB_ENV
-          echo "MINOR=$(echo $VERSION | cut -d. -f2)" >> $GITHUB_ENV
-          echo "PATCH=$(echo $VERSION | cut -d. -f3)" >> $GITHUB_ENV
+          IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
+          {
+            echo "VERSION=$VERSION"
+            echo "MAJOR=$MAJOR"
+            echo "MINOR=$MINOR"
+            echo "PATCH=$PATCH"
+          } >> "$GITHUB_ENV"
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v7
