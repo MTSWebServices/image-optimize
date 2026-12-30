@@ -1,31 +1,33 @@
-FROM node:26-alpine AS development
+# syntax=docker/dockerfile:1
+FROM node:26-alpine AS base
 
 WORKDIR /app
-COPY package*.json tsconfig*.json nest-cli.json eslint.config.mjs ./
-RUN npm ci
-COPY ./src ./src
-COPY ./test ./test
+COPY package*.json ./
 
+FROM base AS development
+RUN --mount=type=cache,target=/root/.npm,sharing=locked HUSKY=0 npm ci
+COPY tsconfig*.json nest-cli.json ./
+COPY ./src ./src
+
+FROM development AS test
+COPY vitest.config*.ts ./
+COPY ./test ./test
 RUN npm run test
 RUN npm run test:e2e
+
+FROM development AS build
 RUN npm run build
 
+FROM base AS production
 
-FROM node:26-alpine as production
+ENV NODE_ENV=production
+RUN --mount=type=cache,target=/root/.npm,sharing=locked npm ci --omit=dev --ignore-scripts
+COPY --from=build /app/dist ./dist
 
-ARG NODE_ENV=production
-ENV NODE_ENV=${NODE_ENV}
-
-WORKDIR /app
-
-RUN addgroup -g 1001 -S nodejs
-RUN adduser -S nestjs -u 1001
-
-COPY package*.json ./
-RUN node -e "const pkg=require('./package.json'); delete pkg.scripts.prepare; require('fs').writeFileSync('package.json', JSON.stringify(pkg, null, 2))"
-RUN npm ci --omit=dev
-COPY --from=development /app/dist ./dist
+RUN addgroup -g 1001 -S nodejs && adduser -S nestjs -G nodejs -u 1001
 
 USER nestjs
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD wget -q -O /dev/null "http://127.0.0.1:${PORT:-3000}/health/live" || exit 1
 
-CMD ["node", "dist/main"]
+CMD ["node", "dist/main.js"]

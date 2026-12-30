@@ -1,231 +1,181 @@
-import { Test, TestingModule } from "@nestjs/testing";
-import { OptimizeController } from "./optimize.controller";
-import { OptimizeService } from "../../services/optimize.service";
-import { AllowService } from "../../services/allow.service";
-import { ImgLoaderService } from "../../services/img-loader.service";
-import { BadRequestException } from "@nestjs/common";
-import { Response } from "express";
+import { Logger, type INestApplication } from "@nestjs/common";
+import { Test } from "@nestjs/testing";
+import request from "supertest";
+import type { App } from "supertest/types.js";
+import { AppModule } from "../../app.module.js";
+import { AllowService } from "../../services/allow.service.js";
+import { ImgLoaderService } from "../../services/img-loader.service.js";
+import { OptimizeService } from "../../services/optimize.service.js";
 
 describe("OptimizeController", () => {
-    let optimizeController: OptimizeController;
-    let allowService: AllowService;
+    let app: INestApplication<App>;
+    const getImage = vi.fn();
+    const optimize = vi.fn();
+    const src = "https://example.com/image.jpg";
 
-    beforeEach(async () => {
-        const mockAllowService = {
-            isAllowedSources: jest.fn(),
-            isAllowedSizes: jest.fn(),
-        };
-
-        const mockImgLoaderService = {
-            getImage: jest.fn(),
-        };
-
-        const mockOptimizeService = {
-            getOptimizedImage: jest.fn(),
-        };
-
-        const app: TestingModule = await Test.createTestingModule({
-            controllers: [OptimizeController],
-            providers: [
-                {
-                    provide: OptimizeService,
-                    useValue: mockOptimizeService,
-                },
-                {
-                    provide: AllowService,
-                    useValue: mockAllowService,
-                },
-                {
-                    provide: ImgLoaderService,
-                    useValue: mockImgLoaderService,
-                },
-            ],
-        }).compile();
-
-        optimizeController = app.get<OptimizeController>(OptimizeController);
-        allowService = app.get<AllowService>(AllowService);
+    beforeAll(async () => {
+        const fixture = await Test.createTestingModule({ imports: [AppModule] })
+            .overrideProvider(AllowService)
+            .useValue({
+                isAllowedSources: (url: string) => url === src,
+                isAllowedSizes: (size: number) => size <= 1920,
+            })
+            .overrideProvider(ImgLoaderService)
+            .useValue({ getImage })
+            .overrideProvider(OptimizeService)
+            .useValue({ getOptimizedImage: optimize })
+            .compile();
+        app = fixture.createNestApplication();
+        await app.init();
     });
 
-    describe("getPreview - negative scenarios for query parameters", () => {
-        let mockResponse: Partial<Response>;
+    beforeEach(() => {
+        getImage.mockReset();
+        optimize.mockReset();
+    });
 
-        beforeEach(() => {
-            mockResponse = {
-                setHeader: jest.fn().mockReturnThis(),
-                status: jest.fn().mockReturnThis(),
-                send: jest.fn(),
-            };
+    afterAll(async () => {
+        await app.close();
+    });
+
+    it.each([
+        [{ src: undefined }, 400, "'src' is required"],
+        [{ src: "not a URL" }, 400, "HTTP(S) URL"],
+        [{ src: "ftp://example.com/photo" }, 400, "HTTP(S) URL"],
+        [{ src: `${src}%ZZ` }, 400, "Invalid 'src' encoding"],
+        [{ size: undefined }, 400, "'size' is required"],
+        [{ size: "" }, 400, "positive integer"],
+        [{ size: "512px" }, 400, "positive integer"],
+        [{ size: "500.5" }, 400, "positive integer"],
+        [{ size: "abc" }, 400, "positive integer"],
+        [{ size: "0" }, 400, "positive integer"],
+        [{ size: "-100" }, 400, "positive integer"],
+        [{ format: undefined }, 400, "'format' is required"],
+        [{ format: "gif" }, 400, "'format' is not supported"],
+        [{ quality: "abc" }, 400, "'quality' must be an integer"],
+        [{ quality: "80abc" }, 400, "'quality' must be an integer"],
+        [{ quality: "80.5" }, 400, "'quality' must be an integer"],
+        [{ quality: "0" }, 400, "range 1-100"],
+        [{ quality: "101" }, 400, "range 1-100"],
+        [{ src: "https://other.example.com/image.jpg" }, 403, "Forbidden"],
+        [{ size: "5000" }, 400, "'size' is not allowed"],
+    ] as const)("rejects %j", async (params, status, message) => {
+        const response = await request(app.getHttpServer())
+            .get("/optimize")
+            .query({
+                src,
+                size: "1920",
+                format: "jpeg",
+                quality: "80",
+                ...params,
+            })
+            .set("X-Trace-Id", "validation-test")
+            .expect(status);
+        expect(response.body).toEqual({
+            statusCode: status,
+            code: status === 403 ? "SOURCE_NOT_ALLOWED" : "INVALID_REQUEST",
+            message: expect.stringContaining(message),
+            traceId: "validation-test",
         });
+        expect(getImage).not.toHaveBeenCalled();
+    });
 
-        it("should throw BadRequestException if src parameter is missing", async () => {
-            await expect(
-                optimizeController.getPreview(
-                    "",
-                    "1920",
-                    "jpeg",
-                    "80",
-                    mockResponse as Response,
-                ),
-            ).rejects.toThrow(
-                new BadRequestException("Parameter 'src' is required."),
-            );
+    it.each([1, 100, undefined])(
+        "passes numeric size and quality %s to Sharp",
+        async (quality) => {
+            const bytes = Buffer.from("original");
+            getImage.mockResolvedValue(bytes);
+            optimize.mockResolvedValue(Buffer.from("result"));
+            await request(app.getHttpServer())
+                .get("/optimize")
+                .query({ src, size: "512", format: "jpeg", quality })
+                .expect(200);
+            expect(optimize).toHaveBeenCalledWith(bytes, 512, "jpeg", quality);
+        },
+    );
+
+    it("returns a safe error and correlates it with the error log", async () => {
+        const log = vi
+            .spyOn(Logger.prototype, "error")
+            .mockImplementation(() => {});
+        getImage.mockRejectedValue(new Error("private upstream details"));
+        const response = await request(app.getHttpServer())
+            .get("/optimize")
+            .query({ src, size: 512, format: "jpeg" })
+            .expect(500);
+        const traceId = response.headers["x-trace-id"];
+        expect(traceId).toBeTruthy();
+        expect(response.body).toEqual({
+            statusCode: 500,
+            code: "INTERNAL_ERROR",
+            message: "Internal Server Error",
+            traceId,
         });
+        expect(log).toHaveBeenCalledWith(
+            "Request",
+            expect.objectContaining({
+                status: 500,
+                traceId,
+                errorType: "INTERNAL_ERROR",
+            }),
+        );
+        expect(JSON.stringify(log.mock.calls)).not.toContain(
+            "private upstream details",
+        );
+    });
 
-        it("should throw BadRequestException if size parameter is missing", async () => {
-            await expect(
-                optimizeController.getPreview(
-                    "https://example.com/image.jpg",
-                    "",
-                    "jpeg",
-                    "80",
-                    mockResponse as Response,
-                ),
-            ).rejects.toThrow(
-                new BadRequestException("Parameter 'size' is required."),
-            );
-        });
+    it("logs a rejected request without its source URL or credentials", async () => {
+        const log = vi
+            .spyOn(Logger.prototype, "warn")
+            .mockImplementation(() => {});
+        await request(app.getHttpServer())
+            .get("/optimize")
+            .set("X-Trace-Id", "client-trace")
+            .set("Authorization", "Bearer log-secret")
+            .query({
+                src: `${src}?token=query-secret`,
+                size: 512,
+                format: "jpeg",
+            })
+            .expect("X-Trace-Id", "client-trace")
+            .expect(403);
+        expect(log).toHaveBeenCalledWith(
+            "Request",
+            expect.objectContaining({
+                status: 403,
+                traceId: "client-trace",
+                path: "/optimize",
+            }),
+        );
+        expect(JSON.stringify(log.mock.calls)).not.toMatch(
+            /example\.com|log-secret|query-secret/,
+        );
+    });
 
-        it("should throw BadRequestException if size is zero", async () => {
-            await expect(
-                optimizeController.getPreview(
-                    "https://example.com/image.jpg",
-                    "0",
-                    "jpeg",
-                    "80",
-                    mockResponse as Response,
-                ),
-            ).rejects.toThrow(
-                new BadRequestException(
-                    "Parameter 'size' should be a positive integer.",
-                ),
-            );
-        });
-
-        it("should throw BadRequestException if size is negative", async () => {
-            await expect(
-                optimizeController.getPreview(
-                    "https://example.com/image.jpg",
-                    "-100",
-                    "jpeg",
-                    "80",
-                    mockResponse as Response,
-                ),
-            ).rejects.toThrow(
-                new BadRequestException(
-                    "Parameter 'size' should be a positive integer.",
-                ),
-            );
-        });
-
-        it("should throw BadRequestException if format parameter is missing", async () => {
-            await expect(
-                optimizeController.getPreview(
-                    "https://example.com/image.jpg",
-                    "1920",
-                    "",
-                    "80",
-                    mockResponse as Response,
-                ),
-            ).rejects.toThrow(
-                new BadRequestException("Parameter 'format' is required."),
-            );
-        });
-
-        it("should throw BadRequestException if format is not supported", async () => {
-            await expect(
-                optimizeController.getPreview(
-                    "https://example.com/image.jpg",
-                    "1920",
-                    "gif",
-                    "80",
-                    mockResponse as Response,
-                ),
-            ).rejects.toThrow(
-                new BadRequestException("Parameter 'format' is not supported."),
-            );
-        });
-
-        it("should throw BadRequestException if quality is not a number", async () => {
-            await expect(
-                optimizeController.getPreview(
-                    "https://example.com/image.jpg",
-                    "1920",
-                    "jpeg",
-                    "abc",
-                    mockResponse as Response,
-                ),
-            ).rejects.toThrow(
-                new BadRequestException("Parameter 'quality' is not a number."),
-            );
-        });
-
-        it("should throw BadRequestException if quality is less than 1", async () => {
-            await expect(
-                optimizeController.getPreview(
-                    "https://example.com/image.jpg",
-                    "1920",
-                    "jpeg",
-                    "0",
-                    mockResponse as Response,
-                ),
-            ).rejects.toThrow(
-                new BadRequestException(
-                    "Parameter 'quality' must be in range 1-100.",
-                ),
-            );
-        });
-
-        it("should throw BadRequestException if quality is greater than 100", async () => {
-            await expect(
-                optimizeController.getPreview(
-                    "https://example.com/image.jpg",
-                    "1920",
-                    "jpeg",
-                    "101",
-                    mockResponse as Response,
-                ),
-            ).rejects.toThrow(
-                new BadRequestException(
-                    "Parameter 'quality' must be in range 1-100.",
-                ),
-            );
-        });
-
-        it("should throw BadRequestException if src is not allowed", async () => {
-            (allowService.isAllowedSources as jest.Mock).mockReturnValue(false);
-
-            await expect(
-                optimizeController.getPreview(
-                    "https://malicious.com/image.jpg",
-                    "1920",
-                    "jpeg",
-                    "80",
-                    mockResponse as Response,
-                ),
-            ).rejects.toThrow(
-                new BadRequestException(
-                    "Parameter 'src' has an not allowed value.",
-                ),
-            );
-        });
-
-        it("should throw BadRequestException if size is not allowed", async () => {
-            (allowService.isAllowedSources as jest.Mock).mockReturnValue(true);
-            (allowService.isAllowedSizes as jest.Mock).mockReturnValue(false);
-
-            await expect(
-                optimizeController.getPreview(
-                    "https://example.com/image.jpg",
-                    "5000",
-                    "jpeg",
-                    "80",
-                    mockResponse as Response,
-                ),
-            ).rejects.toThrow(
-                new BadRequestException(
-                    "Parameter 'size' has an not allowed value.",
-                ),
-            );
-        });
+    it("logs timings and byte counts under the supplied request ID", async () => {
+        const log = vi
+            .spyOn(Logger.prototype, "log")
+            .mockImplementation(() => {});
+        getImage.mockResolvedValue(Buffer.alloc(120));
+        optimize.mockResolvedValue(Buffer.alloc(80));
+        await request(app.getHttpServer())
+            .get("/optimize")
+            .set("X-Request-Id", "image-123")
+            .query({ src, size: 512, format: "jpeg" })
+            .expect("X-Trace-Id", "image-123")
+            .expect(200);
+        expect(log).toHaveBeenCalledWith(
+            "Request",
+            expect.objectContaining({
+                status: 200,
+                traceId: "image-123",
+                format: "jpeg",
+                inputBytes: 120,
+                outputBytes: 80,
+                elapsedMs: expect.any(Number),
+                fetchMs: expect.any(Number),
+                encodeMs: expect.any(Number),
+            }),
+        );
     });
 });

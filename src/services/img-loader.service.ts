@@ -1,71 +1,56 @@
 import {
-    BadRequestException,
+    BadGatewayException,
+    GatewayTimeoutException,
+    Inject,
     Injectable,
     NotFoundException,
 } from "@nestjs/common";
+import { appConfig, type AppConfig } from "../config/app.config.js";
 
 @Injectable()
 export class ImgLoaderService {
-    protected basicAuths: [string, string, string][] = []; // Url, login, password
+    constructor(@Inject(appConfig.KEY) private readonly config: AppConfig) {}
 
-    constructor() {
-        this.extractBasicAuth();
-    }
-
-    public async getImage(src: string): Promise<Buffer> {
-        const fetchResponse = await fetch(src, {
-            headers: this.prepareHeaders(src),
-        });
-
-        if (fetchResponse.ok) {
-            const arrayBuffer = await fetchResponse.arrayBuffer();
-            return Buffer.from(arrayBuffer);
-        }
-
-        if (fetchResponse.status === 404) {
-            throw new NotFoundException(
-                `Error on fetch image by src: ${src}`,
-                `${fetchResponse.status} - ${fetchResponse.statusText}`,
-            );
-        }
-
-        throw new BadRequestException(
-            `Error on fetch image by src: ${src}`,
-            `${fetchResponse.status} - ${fetchResponse.statusText}`,
+    async getImage(src: string): Promise<Buffer> {
+        const auth = this.config.basicAuths.find(({ prefix }) =>
+            src.startsWith(prefix),
         );
-    }
-
-    protected prepareHeaders(src: string): Headers {
-        const headers = new Headers();
-
-        for (const auth of this.basicAuths) {
-            if (src.startsWith(auth[0])) {
-                const basic = Buffer.from(
-                    `${auth[1]}:${auth[2]}`,
-                    "utf8",
-                ).toString("base64");
-
-                headers.set("Authorization", "Basic " + basic);
-                break;
+        let response: Response;
+        try {
+            response = await fetch(src, {
+                headers: auth
+                    ? { Authorization: auth.authorization }
+                    : undefined,
+            });
+            if (response.ok) return Buffer.from(await response.arrayBuffer());
+            await response.body?.cancel();
+        } catch (error) {
+            if (
+                isTimeout(error) ||
+                (error instanceof Error && isTimeout(error.cause))
+            ) {
+                throw new GatewayTimeoutException();
             }
+            throw new BadGatewayException();
         }
 
-        return headers;
+        if (response.status === 404) throw new NotFoundException();
+        if (response.status === 408 || response.status === 504)
+            throw new GatewayTimeoutException();
+        throw new BadGatewayException();
     }
+}
 
-    protected extractBasicAuth(): void {
-        if (process.env.BASIC_AUTHS) {
-            this.basicAuths = process.env.BASIC_AUTHS.split(",").map(
-                (auth: string) => {
-                    const parts = auth.trim().split(":");
-
-                    return [
-                        decodeURIComponent(parts[0]),
-                        decodeURIComponent(parts[1]),
-                        decodeURIComponent(parts[2]),
-                    ];
-                },
-            );
-        }
-    }
+function isTimeout(error: unknown): boolean {
+    if (!(error instanceof Error)) return false;
+    return (
+        error.name === "TimeoutError" ||
+        ("code" in error &&
+            [
+                "ETIMEDOUT",
+                "UND_ERR_CONNECT_TIMEOUT",
+                "UND_ERR_HEADERS_TIMEOUT",
+                "UND_ERR_BODY_TIMEOUT",
+            ].includes(String(error.code)))
+    );
 }

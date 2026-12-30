@@ -1,6 +1,7 @@
 import { Test, TestingModule } from "@nestjs/testing";
-import { MetricsController } from "./metrics.controller";
-import { Response } from "express";
+import { MetricsController } from "./metrics.controller.js";
+import { MetricsService } from "../../services/metrics.service.js";
+import type { Response } from "express";
 
 describe("MetricsController", () => {
     let appController: MetricsController;
@@ -8,7 +9,7 @@ describe("MetricsController", () => {
     beforeEach(async () => {
         const app: TestingModule = await Test.createTestingModule({
             controllers: [MetricsController],
-            providers: [],
+            providers: [MetricsService],
         }).compile();
 
         appController = app.get<MetricsController>(MetricsController);
@@ -16,8 +17,8 @@ describe("MetricsController", () => {
 
     describe("getMetrics", () => {
         it("should return metrics with correct content type and response", async () => {
-            const mockSet = jest.fn().mockReturnThis();
-            const mockSend = jest.fn().mockReturnThis();
+            const mockSet = vi.fn().mockReturnThis();
+            const mockSend = vi.fn().mockReturnThis();
             const mockResponse = {
                 set: mockSet,
                 send: mockSend,

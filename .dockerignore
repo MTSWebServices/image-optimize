@@ -1,0 +1,10 @@
+**
+!package.json
+!package-lock.json
+!tsconfig*.json
+!nest-cli.json
+!vitest.config*.ts
+!src/
+!src/**
+!test/
+!test/**

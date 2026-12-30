@@ -23,18 +23,26 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 'latest'
+          node-version: 26
           cache: 'npm'
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Run linter tests
-        run: npm run test
+      - name: Run linter and check formatting
+        run: npm run lint
+
+      - name: Check types
+        run: npm run typecheck
+
+      - name: Run all tests and enforce coverage thresholds
+        run: npm run test:cov:all
+
+      - name: Build application
+        run: npm run build
 
       - name: Check for security vulnerabilities
-        run: npm audit --production
-        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
 
       - name: Verify Docker image can be built
         run: docker build -t image-optimize:test .

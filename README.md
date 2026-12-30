@@ -1,6 +1,6 @@
 # Image Optimize
 
-**High-performance microservice for on-the-fly image optimization, resizing, and format conversion**
+High-performance microservice for on-the-fly image optimization, resizing, and format conversion
 
 [![Docker Image](https://img.shields.io/docker/v/mtsrus/image-optimize?label=Docker&logo=docker&sort=semver)](https://hub.docker.com/r/mtsrus/image-optimize)
 [![Docker Pulls](https://img.shields.io/docker/pulls/mtsrus/image-optimize?logo=docker)](https://hub.docker.com/r/mtsrus/image-optimize)
@@ -8,26 +8,29 @@
 [![GitHub license](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
 
-[Quick Start](#-quick-start) •
-[API Reference](#-api-reference) •
-[Configuration](#%EF%B8%8F-configuration) •
-[Deployment](#-deployment) •
-[Contributing](#-contributing)
+[Quick Start](#quick-start) •
+[API Reference](#api-reference) •
+[Configuration](#configuration) •
+[Deployment](#deployment) •
+[Contributing](#contributing)
 
 ---
 
 ## Overview
 
-**Image Optimize** is a lightweight, production-ready microservice that optimizes images dynamically. Built with [NestJS](https://nestjs.com/) and powered by [Sharp](https://sharp.pixelplumbing.com/), it delivers exceptional performance for modern web applications.
+**Image Optimize** is a lightweight, production-ready microservice that optimizes images dynamically.
+Built with [NestJS](https://nestjs.com/) and powered by [Sharp](https://sharp.pixelplumbing.com/),
+it delivers exceptional performance for modern web applications.
 
 ### Why Image Optimize?
 
-Optimizing images is critical for web performance — reducing page load times, saving bandwidth, and improving SEO rankings. This microservice handles all optimization on-the-fly, requiring no pre-processing or storage of optimized variants.
+Optimizing images is critical for web performance, reducing page load times, saving bandwidth, and improving SEO rankings.
+This microservice handles all optimization on-the-fly, requiring no pre-processing or storage of optimized variants.
 
 ### Features
 
 | Feature | Description |
-|---------|-------------|
+| --- | --- |
 | **Dynamic Resizing** | Resize images to any width, perfect for responsive designs |
 | **Smart Compression** | Reduce file sizes with configurable quality settings (1-100) |
 | **Modern Formats** | Convert to WebP, AVIF, JPEG, or PNG on demand |
@@ -57,7 +60,7 @@ curl "http://localhost:3000/optimize?src=https://example.com/image.png&size=800&
 
 ### Example Request
 
-```
+```text
 http://localhost:3000/optimize?src=https://example.com/photo.jpg&size=1200&format=avif&quality=85
 ```
 
@@ -72,7 +75,7 @@ Optimizes and returns an image based on the provided parameters.
 #### Parameters
 
 | Parameter | Type | Required | Default | Description |
-|-----------|------|----------|---------|-------------|
+| --- | --- | --- | --- | --- |
 | `src` | string | ✅ | — | URL-encoded source image URL |
 | `size` | integer | ✅ | — | Target width in pixels |
 | `format` | string | ✅ | — | Output format: `jpeg`, `png`, `webp`, `avif` |
@@ -81,7 +84,21 @@ Optimizes and returns an image based on the provided parameters.
 #### Response
 
 - **Success (200)**: Returns the optimized image with appropriate `Content-Type` header
-- **Error (400)**: Returns JSON with error details
+- **Errors**: JSON with `statusCode`, `code`, `message` and `traceId`. The `X-Trace-Id` header is returned on all requests.
+
+`size` and `quality` must be decimal integers. Images are oriented using EXIF before resizing and are never enlarged.
+
+| Status | Error code | Meaning |
+| --- | --- | --- |
+| 400 | `INVALID_REQUEST` | Invalid parameters or size not allowed |
+| 403 | `SOURCE_NOT_ALLOWED` | Source not allowed |
+| 404 | `NOT_FOUND` | Original image or route not found |
+| 413 | `IMAGE_TOO_LARGE` | Input exceeds the Sharp pixel limit |
+| 415 | `UNSUPPORTED_IMAGE_TYPE` | Unsupported image format |
+| 422 | `INVALID_IMAGE` | Empty or corrupt image |
+| 500 | `INTERNAL_ERROR` | Unexpected processing error |
+| 502 | `IMAGE_FETCH_FAILED` | Source request failed |
+| 504 | `IMAGE_FETCH_TIMEOUT` | Source request timed out |
 
 #### Example
 
@@ -93,7 +110,8 @@ curl -o optimized.webp \
 
 ### `GET /metrics`
 
-Returns Prometheus-compatible metrics for monitoring.
+Returns Prometheus runtime metrics, request and error counters, download and processing time,
+input and output sizes, and Sharp processing and queue gauges. Request URLs and trace IDs are not metric labels.
 
 ```bash
 curl http://localhost:3000/metrics
@@ -101,21 +119,26 @@ curl http://localhost:3000/metrics
 
 ---
 
+### Health checks
+
+- `GET /health/live` checks that the process is responding.
+- `GET /health/ready` returns 200 when ready and 503 during shutdown.
+
 ## Configuration
 
-Configure the service using environment variables:
+Settings are validated at startup. Invalid values stop startup. Environment variables take precedence over `.env`.
 
 ### Core Settings
 
 | Variable | Default | Description |
-|----------|---------|-------------|
+| --- | --- | --- |
 | `PORT` | `3000` | HTTP server port |
 | `SHARP_CONCURRENCY` | `0` | libvips thread count (`0` = auto-detect CPU cores) |
 
 ### Security Settings
 
 | Variable | Default | Description |
-|----------|---------|-------------|
+| --- | --- | --- |
 | `ALLOW_SIZES` | `100-1920` | Allowed output sizes (comma-separated values or ranges) |
 | `ALLOW_SOURCES` | `*` | Allowed source URLs (URL-encoded, comma-separated) |
 | `BASIC_AUTHS` | — | Basic auth credentials for sources (see format below) |
@@ -167,7 +190,7 @@ services:
       - ALLOW_SIZES=320,640,1024,1280,1920
       - ALLOW_SOURCES=https%3A%2F%2Fcdn.yoursite.com%2F
     healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:3000/metrics"]
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/health/live"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -207,10 +230,15 @@ spec:
               cpu: "1000m"
           livenessProbe:
             httpGet:
-              path: /metrics
-              port: 3000
+                path: /health/live
+                port: 3000
             initialDelaySeconds: 10
             periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 3000
+            periodSeconds: 5
 ---
 apiVersion: v1
 kind: Service
@@ -262,7 +290,7 @@ The component automatically handles size detection and format negotiation with t
 
 ### Prerequisites
 
-- Node.js 24+
+- Node.js 26.x
 - npm 10+
 
 ### Local Setup
@@ -286,11 +314,14 @@ npm run test:e2e
 
 # Build for production
 npm run build
+
+# Run the optional Docker test stage
+docker build --target test .
 ```
 
 ### Project Structure
 
-```
+```text
 src/
 ├── controllers/
 │   ├── optimize-controller/   # Main optimization endpoint

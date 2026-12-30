@@ -43,7 +43,7 @@ Enhancement suggestions are welcome! Please provide:
 
 ### Prerequisites
 
-- Node.js (latest LTS version recommended)
+- Node.js 26.x
 - npm or pnpm
 
 ### Setup Steps
@@ -62,11 +62,11 @@ npm test
 
 ## Coding Standards
 
-This project uses ESLint and follows NestJS best practices. Key principles:
+This project uses Oxlint and Prettier and follows NestJS best practices. Key principles:
 
 ### Code Style
 
-- **Line length**: Maximum 120 characters
+- **Line length**: Prettier print width of 80 characters
 - **Indentation**: 4 spaces
 - **Quotes**: Use double quotes `"` or template literals `` ` ``
 - **Semicolons**: Always use semicolons
@@ -93,7 +93,7 @@ const message = 'Hello ' + name;
 Follow [Conventional Commits](https://www.conventionalcommits.org/):
 
 ```bash
-feat: add support for new ESLint rule
+feat: add support for new Oxlint rule
 fix: correct TypeScript configuration issue
 docs: update README with new examples
 chore: upgrade dependencies
@@ -107,17 +107,17 @@ Before submitting your PR:
 # Run linter
 npm run lint
 
-# Run tests
-npm test
-
-# Run e2e tests
-npm run test:e2e
+# Check types and run all tests with CI coverage thresholds
+npm run typecheck
+npm run test:cov:all
 
 # Check for security vulnerabilities
 npm audit
 ```
 
 All tests must pass before your PR can be merged.
+Combined coverage must reach 90% for statements, functions and lines, and 85% for branches.
+Run `npm test` or `npm run test:e2e` to run a single suite without coverage thresholds.
 
 ## Review Process
 

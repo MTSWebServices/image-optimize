@@ -1,43 +1,22 @@
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable } from "@nestjs/common";
+import { appConfig, type AppConfig } from "../config/app.config.js";
 
 @Injectable()
 export class AllowService {
-    public isAllowedSizes(intSize: number): boolean {
-        if (!process.env.ALLOW_SIZES || process.env.ALLOW_SIZES === "*") {
-            return true;
-        }
+    constructor(@Inject(appConfig.KEY) private readonly config: AppConfig) {}
 
-        /**
-         * Variants:
-         * 300
-         * 600,900
-         * 100-1920
-         */
-        const allowSizes = process.env.ALLOW_SIZES.split(",");
-
-        return allowSizes.some((size) => {
-            if (size.includes("-")) {
-                const range = size.split("-");
-
-                const min = Number(range[0].trim()) || Number.MIN_SAFE_INTEGER;
-                const max = Number(range[1].trim()) || Number.MAX_SAFE_INTEGER;
-
-                return min <= intSize && intSize <= max;
-            } else {
-                return intSize === Number(size.trim());
-            }
-        });
+    isAllowedSizes(size: number): boolean {
+        return (
+            this.config.sizes?.some(
+                ({ min, max }) => min <= size && size <= max,
+            ) ?? true
+        );
     }
 
-    public isAllowedSources(src: string): boolean {
-        if (!process.env.ALLOW_SOURCES || process.env.ALLOW_SOURCES === "*") {
-            return true;
-        }
-
-        const allowSources = process.env.ALLOW_SOURCES.split(",").map(
-            (souce: string) => decodeURIComponent(souce.trim()),
+    isAllowedSources(src: string): boolean {
+        return (
+            this.config.sources?.some((prefix) => src.startsWith(prefix)) ??
+            true
         );
-
-        return allowSources.some((souce) => src.startsWith(souce));
     }
 }

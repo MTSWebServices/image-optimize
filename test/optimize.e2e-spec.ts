@@ -1,18 +1,21 @@
 import { Test, TestingModule } from "@nestjs/testing";
-import { INestApplication } from "@nestjs/common";
-import * as request from "supertest";
-import { AppModule } from "../src/app.module";
-import { default as sFastify } from "fastify";
-import * as fs from "fs";
-import * as path from "path";
+import type { INestApplication } from "@nestjs/common";
+import request from "supertest";
+import type { App } from "supertest/types.js";
+import { AppModule } from "../src/app.module.js";
+import Fastify from "fastify";
+import sharp from "sharp";
+import { readFileSync } from "node:fs";
 
 describe("OptimizeController (e2e)", () => {
-    let app: INestApplication;
-    const fastify = sFastify();
+    let app: INestApplication<App>;
+    const fastify = Fastify();
+    let src: string;
 
     beforeAll(async () => {
-        const imagePath = path.join(__dirname, "test-files", "znaem.png");
-        const imageBuffer = fs.readFileSync(imagePath);
+        const imageBuffer = readFileSync(
+            new URL("./test-files/znaem.png", import.meta.url),
+        );
 
         fastify.get("/image", (_req, reply) =>
             reply
@@ -21,72 +24,74 @@ describe("OptimizeController (e2e)", () => {
                 .send(imageBuffer),
         );
 
-        await fastify.listen({ port: 3001 });
-        await fastify.ready();
-    });
+        fastify.get("/unsupported", () => "not an image");
+        fastify.get("/empty", (_req, reply) => reply.send(Buffer.alloc(0)));
+        fastify.get("/failure", (_req, reply) => reply.code(500).send());
+        fastify.get("/timeout", (_req, reply) => reply.code(504).send());
+        const address = await fastify.listen({ host: "127.0.0.1", port: 0 });
+        src = `${address}/image`;
 
-    afterAll(async () => {
-        await fastify.close();
-    });
-
-    beforeEach(async () => {
         const moduleFixture: TestingModule = await Test.createTestingModule({
             imports: [AppModule],
         }).compile();
 
-        app = moduleFixture.createNestApplication();
+        app = moduleFixture.createNestApplication({ logger: false });
         await app.init();
     });
 
-    it("should return resized and optimized jpeg", () => {
-        const search = new URLSearchParams();
-        search.set("src", "http://localhost:3001/image");
-        search.set("size", "512");
-        search.set("format", "jpeg");
-
-        return request(app.getHttpServer())
-            .get(`/optimize?${search.toString()}`)
-            .expect("Content-Type", "image/jpeg")
-            .expect("Content-Length", "17481")
-            .expect(200);
+    afterAll(async () => {
+        await Promise.all([app?.close(), fastify.close()]);
     });
 
-    it("should return resized and optimized png", () => {
-        const search = new URLSearchParams();
-        search.set("src", "http://localhost:3001/image");
-        search.set("size", "512");
-        search.set("format", "png");
-
-        return request(app.getHttpServer())
-            .get(`/optimize?${search.toString()}`)
-            .expect("Content-Type", "image/png")
-            .expect("Content-Length", "203623")
-            .expect(200);
+    it.each(["live", "ready"])("exposes /health/%s", async (check) => {
+        await request(app.getHttpServer())
+            .get(`/health/${check}`)
+            .expect(200, { status: "ok" });
     });
 
-    it("should return resized and optimized webp", () => {
-        const search = new URLSearchParams();
-        search.set("src", "http://localhost:3001/image");
-        search.set("size", "512");
-        search.set("format", "webp");
-
-        return request(app.getHttpServer())
-            .get(`/optimize?${search.toString()}`)
-            .expect("Content-Type", "image/webp")
-            .expect("Content-Length", "12052")
-            .expect(200);
+    it.each([
+        ["missing", 404, "NOT_FOUND"],
+        ["unsupported", 415, "UNSUPPORTED_IMAGE_TYPE"],
+        ["empty", 422, "INVALID_IMAGE"],
+        ["failure", 502, "IMAGE_FETCH_FAILED"],
+        ["timeout", 504, "IMAGE_FETCH_TIMEOUT"],
+    ] as const)("reports %s sources as HTTP %i", async (path, status, code) => {
+        const response = await request(app.getHttpServer())
+            .get("/optimize")
+            .query({ src: new URL(path, src).href, size: 512, format: "webp" })
+            .expect(status);
+        expect(response.headers["x-trace-id"]).toBeTruthy();
+        expect(response.body).toEqual({
+            statusCode: status,
+            code,
+            message: expect.any(String),
+            traceId: response.headers["x-trace-id"],
+        });
     });
 
-    it("should return resized and optimized avif", () => {
-        const search = new URLSearchParams();
-        search.set("src", "http://localhost:3001/image");
-        search.set("size", "512");
-        search.set("format", "avif");
+    it.each(["jpeg", "png", "webp", "avif"])(
+        "should return resized and optimized %s",
+        async (format) => {
+            const response = await request(app.getHttpServer())
+                .get("/optimize")
+                .query({ src, size: 512, format })
+                .expect("Content-Type", `image/${format}`)
+                .expect(200);
 
-        return request(app.getHttpServer())
-            .get(`/optimize?${search.toString()}`)
-            .expect("Content-Type", "image/avif")
-            .expect("Content-Length", "6985")
-            .expect(200);
-    });
+            const image: Buffer = response.body;
+            expect(response.headers["content-length"]).toBe(
+                String(image.length),
+            );
+            const metadata = await sharp(image).metadata();
+            expect(metadata.width).toBe(512);
+            if (format === "avif") {
+                expect(metadata).toMatchObject({
+                    format: "heif",
+                    compression: "av1",
+                });
+            } else {
+                expect(metadata.format).toBe(format);
+            }
+        },
+    );
 });

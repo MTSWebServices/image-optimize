@@ -1,20 +1,14 @@
-// init variables
-process.env.PORT ||= "3000";
-process.env.ALLOW_SIZES ||= "100-1920";
-process.env.ALLOW_SOURCES ||= "*";
-process.env.BASIC_AUTHS ||= void 0; // array of basic auths in format encodeURIComponent("url"):login:password, use comma as separator
-process.env.SHARP_CONCURRENCY ||= "0"; // https://sharp.pixelplumbing.com/api-utility#concurrency
-
+import { ConsoleLogger } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
-import { AppModule } from "./app.module";
-import { JsonLogger } from "./services/json-logger.service";
+import { AppModule } from "./app.module.js";
+import { appConfig, type AppConfig } from "./config/app.config.js";
 
-// init app
 async function bootstrap() {
     const app = await NestFactory.create(AppModule, {
-        logger: new JsonLogger(),
+        logger: new ConsoleLogger({ json: true }),
     });
-
-    await app.listen(process.env.PORT as string, "0.0.0.0");
+    app.enableShutdownHooks();
+    const { port } = app.get<AppConfig>(appConfig.KEY);
+    await app.listen(port, "0.0.0.0");
 }
-bootstrap();
+await bootstrap();
