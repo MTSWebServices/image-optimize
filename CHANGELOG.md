@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.6.15] - 2026-12-30
+
+### 🐛 Bug Fixes
+
+- *(build)* Pin TypeScript 6.0.3 for Nest CLI and gate Dependabot merges
+
 ## [1.6.14] - 2026-12-28
 
 ### 🧪 Testing
