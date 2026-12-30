@@ -46,8 +46,9 @@ This microservice handles all optimization on-the-fly, requiring no pre-processi
 ### Using Docker (Recommended)
 
 ```bash
-# Pull and run the latest version
-docker run -d --name image-optimize -p 3000:3000 mtsrus/image-optimize
+# Replace example.com with your image origin.
+docker run -d --name image-optimize -p 3000:3000 \
+  -e ALLOW_SOURCES="https://example.com" mtsrus/image-optimize
 ```
 
 ### Test the Service
@@ -93,7 +94,7 @@ Optimizes and returns an image based on the provided parameters.
 | 400 | `INVALID_REQUEST` | Invalid parameters or size not allowed |
 | 403 | `SOURCE_NOT_ALLOWED` | Source not allowed |
 | 404 | `NOT_FOUND` | Original image or route not found |
-| 413 | `IMAGE_TOO_LARGE` | Input exceeds the Sharp pixel limit |
+| 413 | `IMAGE_TOO_LARGE` | Input exceeds the download byte limit or Sharp pixel limit |
 | 415 | `UNSUPPORTED_IMAGE_TYPE` | Unsupported image format |
 | 422 | `INVALID_IMAGE` | Empty or corrupt image |
 | 500 | `INTERNAL_ERROR` | Unexpected processing error |
@@ -140,7 +141,11 @@ Settings are validated at startup. Invalid values stop startup. Environment vari
 | Variable | Default | Description |
 | --- | --- | --- |
 | `ALLOW_SIZES` | `100-1920` | Allowed output sizes (comma-separated values or ranges) |
-| `ALLOW_SOURCES` | `*` | Allowed source URLs (URL-encoded, comma-separated) |
+| `ALLOW_SOURCES` | Required | Comma-separated public HTTP(S) sources, or `*` for all public sites |
+| `ALLOW_PRIVATE_SOURCES` | None | Explicit internal HTTP(S) origins with optional paths, no wildcards |
+| `FETCH_TIMEOUT` | `15000` | Total milliseconds for the whole download, including redirects |
+| `FETCH_MAX_SIZE` | `20971520` | Download limit in bytes (20 MiB), enforced while reading the body |
+| `FETCH_MAX_REDIRECTS` | `5` | Maximum redirects (0 to 20; 0 disables redirects) |
 | `BASIC_AUTHS` | — | Basic auth credentials for sources (see format below) |
 
 #### ALLOW_SIZES Examples
@@ -158,14 +163,38 @@ Settings are validated at startup. Invalid values stop startup. Environment vari
 
 #### ALLOW_SOURCES Examples
 
+**Migration:** `ALLOW_SOURCES` is now mandatory. Missing or blank values stop startup.
+For access to arbitrary public sites, set `ALLOW_SOURCES="*"` explicitly.
+Move trusted internal CDNs to `ALLOW_PRIVATE_SOURCES`. Both lists accept literal or URL-encoded entries.
+
 ```bash
-# Allow images only from specific domains
+# Exact origins and optional directory restrictions
+-e ALLOW_SOURCES="https://example.com,https://cdn.example.com/images/"
+
+# Subdomains only, not the apex domain
+-e ALLOW_SOURCES="https://*.example.com"
+
+# Equivalent encoded syntax for older deployments
 -e ALLOW_SOURCES="https%3A%2F%2Fcdn.example.com%2F,https%3A%2F%2Fimages.example.org%2F"
+
+# Any public website and one trusted internal CDN
+-e ALLOW_SOURCES="*" -e ALLOW_PRIVATE_SOURCES="https://cdn.internal.example.com/assets/"
 ```
+
+Rules match the scheme, hostname, effective port and path boundary. Do not include credentials,
+query strings or fragments in a rule. Pass `src` as a single query parameter, encoded once.
+Percent escapes in signed source URLs are preserved.
+
+Each redirect is checked separately. Public sources must resolve to public addresses only.
+An explicit private rule takes precedence and requires RFC 1918 IPv4 or unique-local IPv6 addresses.
+Loopback, link-local and special-purpose destinations are blocked even for private sources.
+Connections use the checked DNS answers. Also restrict network egress at the deployment boundary,
+especially access to cloud metadata endpoints. Only allow internal content safe to expose to callers.
 
 #### BASIC_AUTHS Format
 
-For sources requiring authentication:
+Use an exact HTTPS origin and optionally a directory. Credentials do not grant access by themselves.
+The first matching entry is selected separately for each request, including redirects.
 
 ```bash
 # Format: encodeURIComponent(url):encodeURIComponent(login):encodeURIComponent(password)
@@ -219,6 +248,8 @@ spec:
           ports:
             - containerPort: 3000
           env:
+            - name: ALLOW_SOURCES
+              value: "https://cdn.example.com"
             - name: ALLOW_SIZES
               value: "320,640,1024,1280,1920"
           resources:
@@ -303,7 +334,8 @@ cd image-optimize
 # Install dependencies
 npm install
 
-# Run in development mode
+# Run in development mode (or configure ALLOW_SOURCES in .env)
+export ALLOW_SOURCES="https://cdn.example.com"
 npm run start:dev
 
 # Run tests

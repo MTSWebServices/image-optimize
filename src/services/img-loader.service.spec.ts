@@ -11,6 +11,96 @@ describe("ImgLoaderService", () => {
         service = new ImgLoaderService(appConfig());
     });
 
+    afterEach(async () => service.onModuleDestroy());
+
+    it.each([
+        "http://127.0.0.1/photo",
+        "http://[::1]/photo",
+        "http://192.168.0.1/photo",
+        "https://user:pass@example.com/",
+    ])("rejects %s before fetch", async (url) => {
+        await expect(service.getImage(url)).rejects.toMatchObject({
+            status: 403,
+        });
+        expect(fetchImage).not.toHaveBeenCalled();
+    });
+
+    it("enforces DNS policy through the actual HTTP client", async () => {
+        vi.unstubAllGlobals();
+        await expect(
+            service.getImage("http://localhost/photo"),
+        ).rejects.toMatchObject({ status: 403 });
+    });
+
+    it("permits an exact private origin without broadening the public list", async () => {
+        vi.stubEnv("ALLOW_SOURCES", "https://cdn.test");
+        vi.stubEnv("ALLOW_PRIVATE_SOURCES", "https://10.1.1.1/assets/");
+        service = new ImgLoaderService(appConfig());
+        fetchImage.mockResolvedValue(new Response("image"));
+        await service.getImage("https://10.1.1.1/assets/a.png");
+        await expect(
+            service.getImage("https://10.1.1.1/other"),
+        ).rejects.toMatchObject({ status: 403 });
+        expect(fetchImage).toHaveBeenCalledTimes(1);
+    });
+
+    it("checks every redirect and never forwards credentials to another origin", async () => {
+        vi.stubEnv("BASIC_AUTHS", "https%3A%2F%2Fcdn.example.com:user:pass");
+        service = new ImgLoaderService(appConfig());
+        fetchImage
+            .mockResolvedValueOnce(
+                Response.redirect("https://other.example.com/img"),
+            )
+            .mockResolvedValueOnce(Response.redirect("http://127.0.0.1/img"));
+        await expect(service.getImage(src)).rejects.toMatchObject({
+            status: 403,
+        });
+        expect(fetchImage).toHaveBeenCalledTimes(2);
+        const [first, second] = fetchImage.mock.calls;
+        expect(first[1]?.redirect).toBe("manual");
+        expect(first[1]?.signal).toBe(second[1]?.signal);
+        expect(first[1]?.headers).toBeDefined();
+        expect(second[1]?.headers).toBeUndefined();
+    });
+
+    it("respects a zero redirect budget", async () => {
+        service = new ImgLoaderService({
+            ...appConfig(),
+            fetchMaxRedirects: 0,
+        });
+        fetchImage.mockResolvedValue(Response.redirect(src));
+        await expect(service.getImage(src)).rejects.toMatchObject({
+            status: 502,
+        });
+        expect(fetchImage).toHaveBeenCalledTimes(1);
+    });
+
+    it("bounds both advertised and streamed bytes", async () => {
+        service = new ImgLoaderService({ ...appConfig(), fetchMaxSize: 3 });
+        const cancel = vi.fn();
+        const stream = new ReadableStream({
+            start(controller) {
+                controller.enqueue(new Uint8Array(2));
+                controller.enqueue(new Uint8Array(2));
+            },
+            cancel,
+        });
+        fetchImage
+            .mockResolvedValueOnce(
+                new Response("a", { headers: { "content-length": "4" } }),
+            )
+            .mockResolvedValueOnce(new Response(stream))
+            .mockResolvedValueOnce(new Response("abc"));
+        await expect(service.getImage(src)).rejects.toMatchObject({
+            status: 413,
+        });
+        await expect(service.getImage(src)).rejects.toMatchObject({
+            status: 413,
+        });
+        expect(cancel).toHaveBeenCalled();
+        expect(await service.getImage(src)).toEqual(Buffer.from("abc"));
+    });
+
     it("preserves image bytes and omits credentials by default", async () => {
         const data = new Uint8Array([0, 128, 255]);
         fetchImage.mockResolvedValue(new Response(data));

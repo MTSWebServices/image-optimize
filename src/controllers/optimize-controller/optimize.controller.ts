@@ -24,11 +24,9 @@ export class OptimizeController {
     async getPreview(
         @Query() query: OptimizeQueryDto,
     ): Promise<StreamableFile> {
-        const { size, format, quality } = query;
-        let src: string;
-        try {
-            src = decodeURIComponent(query.src);
-        } catch {
+        const { src, size, format, quality } = query;
+        // Express has already decoded the outer query. Preserve signed URLs.
+        if (/%(?![\da-f]{2})/i.test(src)) {
             throw new BadRequestException("Invalid 'src' encoding.");
         }
         if (!this.allowService.isAllowedSources(src))

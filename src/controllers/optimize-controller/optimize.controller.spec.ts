@@ -17,7 +17,8 @@ describe("OptimizeController", () => {
         const fixture = await Test.createTestingModule({ imports: [AppModule] })
             .overrideProvider(AllowService)
             .useValue({
-                isAllowedSources: (url: string) => url === src,
+                isAllowedSources: (url: string) =>
+                    url === src || url.startsWith(`${src}?key=`),
                 isAllowedSizes: (size: number) => size <= 1920,
             })
             .overrideProvider(ImgLoaderService)
@@ -78,6 +79,17 @@ describe("OptimizeController", () => {
             traceId: "validation-test",
         });
         expect(getImage).not.toHaveBeenCalled();
+    });
+
+    it("preserves percent escapes inside signed source URLs", async () => {
+        const signed = `${src}?key=a%2Bb%26c%3D`;
+        getImage.mockResolvedValue(Buffer.from("original"));
+        optimize.mockResolvedValue(Buffer.from("result"));
+        await request(app.getHttpServer())
+            .get("/optimize")
+            .query({ src: signed, size: 512, format: "webp" })
+            .expect(200);
+        expect(getImage).toHaveBeenCalledWith(signed);
     });
 
     it.each([1, 100, undefined])(

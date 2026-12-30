@@ -44,4 +44,32 @@ describe("AllowService", () => {
             service.isAllowedSources("https://b.example.com/other/image"),
         ).toBe(false);
     });
+
+    it.each([
+        ["https://example.com/images", true],
+        ["https://example.com:443/images/a.png", true],
+        ["https://example.com:444/images/a.png", false],
+        ["http://example.com/images/a.png", false],
+        ["https://example.com/images2/a.png", false],
+        ["https://example.com/images/%2fother", false],
+        ["https://example.com.other.test/images/a.png", false],
+        ["https://a.b.cdn.test/photo", true],
+        ["https://cdn.test/photo", false],
+        ["https://othercdn.test/photo", false],
+        ["https://user@example.com/images/a.png", false],
+        ["https://internal.test:8443/photos/a", true],
+        ["https://internal.test/photos/a", false],
+    ] as const)("matches the origin and path of %s", (url, expected) => {
+        vi.stubEnv(
+            "ALLOW_SOURCES",
+            "https://example.com/images,https://*.cdn.test",
+        );
+        vi.stubEnv(
+            "ALLOW_PRIVATE_SOURCES",
+            "https://internal.test:8443/photos/",
+        );
+        expect(new AllowService(appConfig()).isAllowedSources(url)).toBe(
+            expected,
+        );
+    });
 });

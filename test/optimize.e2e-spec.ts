@@ -6,6 +6,23 @@ import { AppModule } from "../src/app.module.js";
 import Fastify from "fastify";
 import sharp from "sharp";
 import { readFileSync } from "node:fs";
+import { Agent } from "undici";
+
+// Only the fixture hostname resolves to the local HTTP server in this suite.
+vi.mock(import("../src/services/source-network.js"), async (original) => ({
+    ...(await original()),
+    sourceAgent: () =>
+        new Agent({
+            connect: {
+                autoSelectFamily: false,
+                lookup(hostname, _options, callback) {
+                    if (hostname !== "fixture.test")
+                        return callback(new Error("Unexpected host"), "", 0);
+                    callback(null, "127.0.0.1", 4);
+                },
+            },
+        }),
+}));
 
 describe("OptimizeController (e2e)", () => {
     let app: INestApplication<App>;
@@ -28,8 +45,12 @@ describe("OptimizeController (e2e)", () => {
         fastify.get("/empty", (_req, reply) => reply.send(Buffer.alloc(0)));
         fastify.get("/failure", (_req, reply) => reply.code(500).send());
         fastify.get("/timeout", (_req, reply) => reply.code(504).send());
+        fastify.get("/redirect", (_req, reply) => reply.redirect("/image"));
+        fastify.get("/blocked", (_req, reply) =>
+            reply.redirect("http://127.0.0.1/image"),
+        );
         const address = await fastify.listen({ host: "127.0.0.1", port: 0 });
-        src = `${address}/image`;
+        src = `http://fixture.test:${new URL(address).port}/image`;
 
         const moduleFixture: TestingModule = await Test.createTestingModule({
             imports: [AppModule],
@@ -55,6 +76,7 @@ describe("OptimizeController (e2e)", () => {
         ["empty", 422, "INVALID_IMAGE"],
         ["failure", 502, "IMAGE_FETCH_FAILED"],
         ["timeout", 504, "IMAGE_FETCH_TIMEOUT"],
+        ["blocked", 403, "SOURCE_NOT_ALLOWED"],
     ] as const)("reports %s sources as HTTP %i", async (path, status, code) => {
         const response = await request(app.getHttpServer())
             .get("/optimize")
@@ -67,6 +89,17 @@ describe("OptimizeController (e2e)", () => {
             message: expect.any(String),
             traceId: response.headers["x-trace-id"],
         });
+    });
+
+    it("follows a permitted relative redirect", async () => {
+        await request(app.getHttpServer())
+            .get("/optimize")
+            .query({
+                src: new URL("/redirect", src).href,
+                size: 512,
+                format: "webp",
+            })
+            .expect(200);
     });
 
     it.each(["jpeg", "png", "webp", "avif"])(
