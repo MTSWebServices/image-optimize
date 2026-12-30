@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.0.0] - 2026-12-30
+
+### 🚀 Features
+
+- [**breaking**] Enforce image source policy and bound downloads
+
 ## [1.6.16] - 2026-12-30
 
 ### 🐛 Bug Fixes
