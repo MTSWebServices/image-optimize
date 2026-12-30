@@ -1,42 +1,62 @@
 name: Dependabot Auto-merge
 
 on:
-  pull_request:
+  # Privileged workflow: only inspect metadata, never check out or run PR code.
+  pull_request_target:
+    branches: [main]
     types: [opened, synchronize, reopened]
 
 permissions:
+  actions: read
+  checks: read
   contents: write
   pull-requests: write
 
+concurrency:
+  group: dependabot-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
-  enable-auto-merge:
+  auto-merge:
+    if: >-
+      github.actor == 'dependabot[bot]' &&
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.commits == 1 && !github.event.pull_request.draft
     runs-on: ubuntu-latest
-    # Срабатывает ТОЛЬКО для Dependabot PR
-    if: github.actor == 'dependabot[bot]'
-
+    timeout-minutes: 30
     steps:
-      - name: Dependabot metadata
-        id: metadata
-        uses: dependabot/fetch-metadata@v3
-        with:
-          github-token: "${{ secrets.GITHUB_TOKEN }}"
+      - id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3
 
-      - name: Wait for test completion
-        uses: lewagon/wait-on-check-action@v1.6.0
-        with:
-          ref: ${{ github.event.pull_request.head.sha }}
-          check-name: 'test'
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-          wait-interval: 10
-
-      - name: Approve PR
-        run: gh pr review --approve "$PR_URL"
+      - name: Merge minor and patch updates after CI and CodeQL
+        if: >-
+          steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
+          steps.metadata.outputs.update-type == 'version-update:semver-patch'
         env:
-          PR_URL: ${{ github.event.pull_request.html_url }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Merge PR
-        run: gh pr merge --squash "$PR_URL"
-        env:
           PR_URL: ${{ github.event.pull_request.html_url }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          # Require the entire test workflow (including matrix and Docker jobs).
+          while true; do
+            ci=$(gh api "$repo/actions/workflows/test-pr.yml/runs?event=pull_request&head_sha=$HEAD_SHA&per_page=1" \
+              --jq '.workflow_runs[0].conclusion // "pending"')
+            checks=$(gh api "$repo/commits/$HEAD_SHA/check-runs?per_page=100" --jq '
+              if .total_count != (.check_runs | length) then "incomplete"
+              else .check_runs | map(select(.name != "auto-merge")) |
+                if any(.status == "completed" and .conclusion != "success") then "failed"
+                elif any(.app.slug == "github-actions" and (.name | startswith("test")))
+                  and any(.app.slug == "github-advanced-security" and .name == "CodeQL")
+                  and all(.conclusion == "success") then "success"
+                else "pending" end
+              end')
+            case "$ci:$checks" in
+              success:success) break ;;
+              pending:pending|pending:success|success:pending) sleep 15 ;;
+              *) echo "CI: $ci, checks: $checks"; exit 1 ;;
+            esac
+          done
+          gh pr merge "$PR_URL" --squash --match-head-commit "$HEAD_SHA"
