@@ -1,7 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import type { Formats } from "./enums/formats.js";
 
 export interface RequestStats {
     traceId: string;
+    format?: Formats;
     errorType?: string;
     fetchMs?: number;
     encodeMs?: number;

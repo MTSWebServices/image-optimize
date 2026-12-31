@@ -14,6 +14,7 @@ const codes: Record<number, string> = {
     400: "INVALID_REQUEST",
     403: "SOURCE_NOT_ALLOWED",
     404: "NOT_FOUND",
+    406: "NOT_ACCEPTABLE",
     413: "IMAGE_TOO_LARGE",
     415: "UNSUPPORTED_IMAGE_TYPE",
     422: "INVALID_IMAGE",

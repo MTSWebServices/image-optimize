@@ -79,7 +79,7 @@ Optimizes and returns an image based on the provided parameters.
 | --- | --- | --- | --- | --- |
 | `src` | string | ✅ | — | URL-encoded source image URL |
 | `size` | integer | ✅ | — | Target width in pixels |
-| `format` | string | ✅ | — | Output format: `jpeg`, `png`, `webp`, `avif` |
+| `format` | string | ✅ | — | Output format: `auto`, `jpeg`, `png`, `webp`, `avif` |
 | `quality` | integer | ❌ | format default | Compression quality (1-100) |
 
 #### Response
@@ -89,11 +89,20 @@ Optimizes and returns an image based on the provided parameters.
 
 `size` and `quality` must be decimal integers. Images are oriented using EXIF before resizing and are never enlarged.
 
+With `format=auto`, the service negotiates the output using the request's `Accept` header.
+It respects quality weights and exclusions (`q=0`). AVIF and WebP require an explicit media type;
+wildcards alone do not advertise modern codec support. With no preference, JPEG sources (`.jpg` or `.jpeg`)
+default to JPEG and other sources default to PNG to preserve transparency. Explicit formats ignore `Accept`.
+
+Auto responses include `Vary: Accept`. Forward `Accept` through proxies and configure shared caches to
+honor `Vary` or key variants by the negotiated format. Do not cache auto responses by URL alone.
+
 | Status | Error code | Meaning |
 | --- | --- | --- |
 | 400 | `INVALID_REQUEST` | Invalid parameters or size not allowed |
 | 403 | `SOURCE_NOT_ALLOWED` | Source not allowed |
 | 404 | `NOT_FOUND` | Original image or route not found |
+| 406 | `NOT_ACCEPTABLE` | No supported output matches `Accept` for `format=auto` |
 | 413 | `IMAGE_TOO_LARGE` | Input exceeds the download byte limit or Sharp pixel limit |
 | 415 | `UNSUPPORTED_IMAGE_TYPE` | Unsupported image format |
 | 422 | `INVALID_IMAGE` | Empty or corrupt image |

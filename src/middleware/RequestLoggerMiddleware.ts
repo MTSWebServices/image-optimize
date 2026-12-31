@@ -20,7 +20,7 @@ export class RequestLoggerMiddleware implements NestMiddleware {
         const isImage =
             /^(GET|HEAD)$/.test(request.method) &&
             /^\/optimize\/?$/i.test(path);
-        const format = isImage
+        const requestedFormat = isImage
             ? (Object.values(Formats).find(
                   (value) => value === request.query.format,
               ) ?? "unknown")
@@ -32,6 +32,7 @@ export class RequestLoggerMiddleware implements NestMiddleware {
                 ? response.statusCode
                 : 499;
             if (status === 499) stats.errorType = "CLIENT_CLOSED";
+            const format = stats.format ?? requestedFormat;
             if (format) this.metrics.record(format, status, elapsedMs, stats);
 
             const level =

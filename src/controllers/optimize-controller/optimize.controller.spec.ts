@@ -81,14 +81,52 @@ describe("OptimizeController", () => {
         expect(getImage).not.toHaveBeenCalled();
     });
 
+    it.each([
+        ["image/avif,image/webp,image/*,*/*;q=0.8", "avif"],
+        ["image/avif;q=0.5,IMAGE/WEBP;q=0.9", "webp"],
+        ["image/avif;q=0,image/webp,image/*", "webp"],
+        ["image/avif;q=0,image/webp;q=0,*/*", "jpeg"],
+        ["image/jpeg;q=0,image/*", "png"],
+        ["image/*;q=0.9,image/webp;q=0.2", "jpeg"],
+        ["*/*", "jpeg"],
+        [undefined, "jpeg"],
+    ] as const)("negotiates %s as %s", async (accept, format) => {
+        const bytes = Buffer.from("original");
+        getImage.mockResolvedValue(bytes);
+        optimize.mockResolvedValue(Buffer.from("result"));
+        const call = request(app.getHttpServer())
+            .get("/optimize")
+            .query({ src, size: 512, format: "auto", quality: 80 });
+        if (accept) call.set("Accept", accept);
+        await call
+            .expect("Vary", "Accept")
+            .expect("Content-Type", `image/${format}`)
+            .expect(200);
+        expect(optimize).toHaveBeenCalledWith(bytes, 512, format, 80);
+    });
+
+    it("rejects unacceptable auto requests before fetching the image", async () => {
+        const response = await request(app.getHttpServer())
+            .get("/optimize")
+            .query({ src, size: 512, format: "auto" })
+            .set("Accept", "text/html,image/*;q=0,*/*;q=0.5")
+            .expect("Vary", "Accept")
+            .expect(406);
+        expect(response.body.code).toBe("NOT_ACCEPTABLE");
+        expect(getImage).not.toHaveBeenCalled();
+    });
+
     it("preserves percent escapes inside signed source URLs", async () => {
         const signed = `${src}?key=a%2Bb%26c%3D`;
         getImage.mockResolvedValue(Buffer.from("original"));
         optimize.mockResolvedValue(Buffer.from("result"));
-        await request(app.getHttpServer())
+        const response = await request(app.getHttpServer())
             .get("/optimize")
             .query({ src: signed, size: 512, format: "webp" })
+            .set("Accept", "image/avif")
+            .expect("Content-Type", "image/webp")
             .expect(200);
+        expect(response.headers.vary).toBeUndefined();
         expect(getImage).toHaveBeenCalledWith(signed);
     });
 

@@ -1,7 +1,7 @@
 import { Transform, type TransformFnParams } from "class-transformer";
 import {
     IsDefined,
-    IsEnum,
+    IsIn,
     IsInt,
     IsOptional,
     IsUrl,
@@ -37,8 +37,10 @@ export class OptimizeQueryDto {
     size: number;
 
     @IsDefined({ message: "Parameter 'format' is required." })
-    @IsEnum(Formats, { message: "Parameter 'format' is not supported." })
-    format: Formats;
+    @IsIn([...Object.values(Formats), "auto"], {
+        message: "Parameter 'format' is not supported.",
+    })
+    format: Formats | "auto";
 
     @IsOptional()
     @Transform(decimalInteger)

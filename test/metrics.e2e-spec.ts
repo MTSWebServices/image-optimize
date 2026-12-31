@@ -35,7 +35,11 @@ describe("Prometheus metrics (e2e)", () => {
             .query(query)
             .set("X-Trace-Id", "metrics-test")
             .expect(200);
-        const second = await client.get("/optimize").query(query).expect(200);
+        const second = await client
+            .get("/optimize")
+            .query({ ...query, format: "auto" })
+            .set("Accept", "image/jpeg")
+            .expect(200);
         inputBytes = png.length * 2;
         outputBytes = first.body.length + second.body.length;
         await client

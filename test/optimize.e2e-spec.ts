@@ -102,6 +102,24 @@ describe("OptimizeController (e2e)", () => {
             .expect(200);
     });
 
+    it.each([
+        ["image/avif,image/webp,image/*", "avif", "heif"],
+        ["image/webp,image/*", "webp", "webp"],
+        ["image/*", "png", "png"],
+    ])("encodes the same auto URL for %s", async (accept, format, codec) => {
+        const response = await request(app.getHttpServer())
+            .get("/optimize")
+            .query({ src, size: 128, format: "auto" })
+            .set("Accept", accept)
+            .expect("Vary", "Accept")
+            .expect("Content-Type", `image/${format}`)
+            .expect(200);
+        expect(await sharp(response.body).metadata()).toMatchObject({
+            width: 128,
+            format: codec,
+        });
+    });
+
     it.each(["jpeg", "png", "webp", "avif"])(
         "should return resized and optimized %s",
         async (format) => {
