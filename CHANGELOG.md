@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.1.0] - 2026-12-31
+
+### 🚀 Features
+
+- Negotiate automatic image formats from the Accept header
+
 ## [2.0.1] - 2026-12-30
 
 ### 🧪 Testing
